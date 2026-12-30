@@ -23,7 +23,22 @@ ROOT_IMAGE = os.path.basename(ROOTFS) + ".img"
 KVER = "5.10.0-32-armmp"
 MODULES = ["virtio_pci", "virtio_blk", "ext4", "crc32c_generic", "virtio_console", "9pnet_virtio", "9p",
            "virtio_gpu", "virtio_input", "uinput", "evdev", "autofs4", "nandsim", "virtio_net"]
-TRIPLET = "arm-linux-gnueabihf"
+
+
+def detect_abi(rootfs):
+    """The NAC userland's float ABI, Debian architecture, multiarch triplet and glibc file-version, so the
+    Debian overlay matches the car's calling convention. Wave 4 is hard-float (armhf, /lib/ld-linux-armhf.so.3,
+    glibc file-version 2.18); Wave 2 is soft-float (armel, /lib/ld-linux.so.3, EGLIBC 2.11.1). Read from the
+    car's own loader and libc soname so neither wave is special-cased; hard-float (the original target) is the
+    fallback. The guest kernel and initrd stay armhf regardless -- a hard-float kernel runs soft-float userland."""
+    libc = sorted(glob.glob(f"{rootfs}/lib/libc-*.so"))
+    ver = os.path.basename(libc[0])[len("libc-"):-len(".so")] if libc else "2.18"
+    if os.path.exists(f"{rootfs}/lib/ld-linux.so.3") and not os.path.exists(f"{rootfs}/lib/ld-linux-armhf.so.3"):
+        return "armel", "arm-linux-gnueabi", ver
+    return "armhf", "arm-linux-gnueabihf", ver
+
+
+DEB_ARCH, TRIPLET, NAC_LIBC_VER = detect_abi(ROOTFS)
 # persistence of the car without Continental's kernel: images extracted from the dump and the preload
 # that serves them in place of /proc/oip/ssw/shm_access (see its extract.py and iio_shim.c)
 ERG = f"{HERE}/../cluster-media/erg"
@@ -51,9 +66,9 @@ def copy(name, sources):
     put(name, write)
 
 
-def fetch(dest, *pkgs):
+def fetch(dest, *pkgs, arch="armhf"):
     if not os.path.isdir(dest):
-        subprocess.check_call([sys.executable, f"{DEB}/fetch.py", dest, *pkgs])
+        subprocess.check_call([sys.executable, f"{DEB}/fetch.py", f"--arch={arch}", dest, *pkgs])
 
 
 def initrd():
@@ -94,16 +109,27 @@ def initrd():
     shutil.rmtree(root)
 
 
-def patched_loader(src):
+def patched_loader(src, arch="armhf"):
     """Debian's ld.so, tolerating the prelinked libraries of the NAC: their data segment starts in the last
     page of the text segment, so the "hole" glibc 2.31 wants to protect has a negative size (mprotect
-    fails, "cannot change memory protections"). __mprotect of ld.so now reports success for those."""
+    fails, "cannot change memory protections"). __mprotect of ld.so now reports success for those.
+    The byte pattern below is the armhf (Thumb-2) __mprotect; the armel (ARM-mode) ld.so encodes the same
+    code differently, so on armel it is not found. There the patch is skipped rather than fatal: the
+    negative-hole mprotect only bites prelinked libraries, and whether Wave 2's libraries hit it is
+    unverified. If they do, ld.so logs "cannot change memory protections" at load and the ARM-mode
+    sequence has to be re-derived here (disassemble __mprotect in the armel ld-2.31.so)."""
     with open(src, "rb") as f:
         data = bytearray(f.read())
     old = bytes.fromhex("80b4 4ff07d07 00df 80bc 10f5805f 38bf 7047 ffe7".replace(" ", ""))
     # push {r7}; movs r7,#125; svc 0; pop {r7}; bic.w r0,r0,r1,asr #31; cmn.w r0,#4096; it lo; bxlo lr
     new = bytes.fromhex("80b4 7d27 00df 80bc 20eae170 10f5805f 38bf 7047".replace(" ", ""))
-    assert data.count(old) == 1 and len(old) == len(new), "ld.so: __mprotect not found"
+    assert len(old) == len(new)
+    if data.count(old) != 1:
+        if arch == "armhf":
+            raise AssertionError("ld.so: __mprotect not found")
+        print(f"build: ld.so __mprotect patch not applied -- no armhf pattern in {os.path.basename(src)}; "
+              "the soft-float loader is left unpatched (see patched_loader())", flush=True)
+        return src
 
     def write(path):
         with open(path, "wb") as f:
@@ -114,9 +140,10 @@ def patched_loader(src):
 
 def overlay():
     """path in the image -> host file (content replaced, stock mode kept) for Debian glibc/Mesa."""
-    sysd = f"{DEB}/sys"
+    sysd = f"{DEB}/sys" if DEB_ARCH == "armhf" else f"{DEB}/sys-{DEB_ARCH}"
     fetch(sysd, "libc6", "libstdc++6", "libgcc-s1", "libegl1", "libegl-mesa0", "libgles2", "libgbm1",
-          "libgl1-mesa-dri", "libwayland-client0", "libwayland-egl1", "libwayland-cursor0", "libwayland-server0")
+          "libgl1-mesa-dri", "libwayland-client0", "libwayland-egl1", "libwayland-cursor0", "libwayland-server0",
+          arch=DEB_ARCH)
     over, links, extra = {}, {}, {}
 
     def stock(path):  # follow symlinks inside the stock rootfs
@@ -128,12 +155,13 @@ def overlay():
             path = os.path.normpath(t if t.startswith("/") else os.path.join(os.path.dirname(path), t))
         return None
 
-    # glibc: same file names as the stock 2.18 ones
+    # glibc: give the Debian 2.31 libraries the car's own file-version (2.18 on Wave 4, 2.11.1 on Wave 2);
+    # 2.31 is the bullseye source version for both armhf and armel, so only the target name differs by wave.
     for f in glob.glob(f"{sysd}/lib/{TRIPLET}/*-2.31.so"):
-        name = os.path.basename(f).replace("-2.31.so", "-2.18.so")
+        name = os.path.basename(f).replace("-2.31.so", f"-{NAC_LIBC_VER}.so")
         if os.path.exists(f"{ROOTFS}/lib/{name}"):
             over[f"/lib/{name}"] = f
-    over["/lib/ld-2.18.so"] = patched_loader(over["/lib/ld-2.18.so"])
+    over[f"/lib/ld-{NAC_LIBC_VER}.so"] = patched_loader(over[f"/lib/ld-{NAC_LIBC_VER}.so"], DEB_ARCH)
     over["/lib/libthread_db-1.0.so"] = f"{sysd}/lib/{TRIPLET}/libthread_db-1.0.so"
     # everything else that exists under the same soname in the stock image gets the Debian file
     # (all newer, backward compatible); the rest is added to the Debian multiarch directory

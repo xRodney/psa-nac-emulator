@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 ZIG := ../tools/zig
-CC_ARM := $(ZIG) cc -target arm-linux-gnueabihf.2.18 -mcpu=cortex_a9 -O1 -fno-sanitize=all -Wall -Wextra -s -Wl,-z,lazy
+# ARM_TARGET: hard-float (Wave 4) by default; override to arm-linux-gnueabi.2.18 for Wave 2 soft-float.
+ARM_TARGET ?= arm-linux-gnueabihf.2.18
+CC_ARM := $(ZIG) cc -target $(ARM_TARGET) -mcpu=cortex_a9 -O1 -fno-sanitize=all -Wall -Wextra -s -Wl,-z,lazy
 
 # what would go on the NAC: built from the feature folder, and tested here
 NAC_FEATURES ?= ../features

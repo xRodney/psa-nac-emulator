@@ -55,8 +55,11 @@ def tools():
     os.makedirs(f"{BUILD}/lib", exist_ok=True)
     subprocess.check_call(["gcc", "-O2", "-Wall", "-Wno-unused-parameter", "-Wno-cast-function-type",
                            "-o", f"{BUILD}/screend", f"{HERE}/src/screend.c", "-lwayland-server"])
+    # soft-float (arm-linux-gnueabi) on Wave 2, hard-float (…gnueabihf) on Wave 4: the preload is injected
+    # into the car's processes, so its float ABI must match theirs. build.TRIPLET is detected from the car.
+    # .2.18 is the build-time minimum glibc, satisfied by the Debian 2.31 the overlay runs it against.
     subprocess.check_call([f"{HERE}/../tools/zig", "cc", "-target",
-                           "arm-linux-gnueabihf.2.18", "-mcpu=cortex_a9", "-O1", "-shared", "-fPIC",
+                           f"{build.TRIPLET}.2.18", "-mcpu=cortex_a9", "-O1", "-shared", "-fPIC",
                            "-fno-sanitize=all", "-Wall", "-Wextra", "-s", "-Wl,-z,lazy",
                            "-o", f"{BUILD}/lib/libluc.so", f"{HERE}/src/luc.c", "-ldl"])
     # /dev/vuc_* as sockets (../system); the vehicle coding preload stays in ../cluster-media/erg (factory.py)

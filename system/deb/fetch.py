@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Fetch Debian bullseye armhf packages (with dependencies) and unpack them.
-usage: fetch.py DEST pkg... ; a pkg prefixed with '=' is fetched without dependencies."""
+"""Fetch Debian bullseye packages (with dependencies) and unpack them.
+usage: fetch.py [--arch=ARCH] DEST pkg... ; a pkg prefixed with '=' is fetched without dependencies.
+ARCH is the Debian architecture (default armhf; armel for the Wave 2 soft-float userland overlay)."""
 import hashlib, lzma, os, re, subprocess, sys, urllib.request
 BASE = "https://snapshot.debian.org/archive/debian/20261222T000000Z"    # frozen: same versions forever
+argv = sys.argv[1:]
+arch = "armhf"
+if argv and argv[0].startswith("--arch="):
+    arch = argv.pop(0).split("=", 1)[1]
 here = os.path.dirname(os.path.abspath(__file__))
-idx = os.path.join(here, "Packages.xz")
+idx = os.path.join(here, "Packages.xz" if arch == "armhf" else f"Packages-{arch}.xz")
 if not os.path.exists(idx):
-    urllib.request.urlretrieve(f"{BASE}/dists/bullseye/main/binary-armhf/Packages.xz", idx + ".part")
+    urllib.request.urlretrieve(f"{BASE}/dists/bullseye/main/binary-{arch}/Packages.xz", idx + ".part")
     os.rename(idx + ".part", idx)
 pk, prov = {}, {}
 for block in lzma.open(idx, "rt").read().split("\n\n"):
@@ -19,11 +24,11 @@ for block in lzma.open(idx, "rt").read().split("\n\n"):
         if p.strip():
             prov.setdefault(p.split()[0], f["Package"])
 skip = {"debconf", "initramfs-tools", "linux-base", "kmod", "dpkg", "perl", "perl-base", "debianutils"}
-final, todo = sys.argv[1], []
+final, todo = argv[0], []
 dest = final + ".partial"         # DEST exists only once everything is in it
 subprocess.run(["rm", "-rf", dest], check=True)
 done = set()
-for a in sys.argv[2:]:
+for a in argv[1:]:
     todo.append((a.lstrip("="), not a.startswith("=")))
 os.makedirs(dest, exist_ok=True)
 while todo:

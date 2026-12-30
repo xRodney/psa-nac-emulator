@@ -82,6 +82,16 @@ if [ ! -e "$D/venv-ui/.av-19.1.0" ]; then
   VIRTUAL_ENV=$D/venv-ui uv pip install -q av==19.1.0; : > "$D/venv-ui/.av-19.1.0"
 fi
 
+# ABI for the guest preloads/shims (erg pcl_erg.so, libvucshim.so, libluc.so): soft-float (armel) when the
+# car's loader is /lib/ld-linux.so.3, else hard-float (armhf). build.py detects the same for the glibc/Mesa
+# overlay; here it only picks the zig target the Makefiles compile with. See WAVE2.md item 3.
+if [ -e "$D/rootfs/lib/ld-linux.so.3" ] && [ ! -e "$D/rootfs/lib/ld-linux-armhf.so.3" ]; then
+  export ARM_TARGET=arm-linux-gnueabi.2.18
+  say "ABI: soft-float (armel); ARM_TARGET=$ARM_TARGET"
+else
+  say "ABI: hard-float (armhf, default)"
+fi
+
 # 5) screens (= setup.sh screens(): dump-independent)
 if [ ! -e "$E/hmi/build/.done" ]; then
   say "hmi/build  (make + sysroot/p2/tools)"

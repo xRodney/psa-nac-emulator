@@ -36,6 +36,9 @@ BUILD = f"{HERE}/build"
 BSI = f"{HERE}/../car/virtual-sf.sh"
 ERG = f"{HERE}/../cluster-media/erg"
 
+sys.path.insert(0, f"{HERE}/../system")
+import build        # noqa: E402  -- for build.TRIPLET (the car's multiarch dir: …gnueabihf W4, …gnueabi W2)
+
 SETTINGS = "/opt/nac-unchained/features/51-settings-app"
 MENU = "/mnt/mmc_ovip/media/datastore/ui/HMIApplications/Conn/Internet/qml/InternetHMILib/INTERNET_0006SkinLogic.qml"
 
@@ -91,7 +94,7 @@ ENV = {
     "IIO_DIR": "/run/erg/images",
     "DLT_LOCAL_PRINT_MODE": "FORCE_ON",
     "LC_ALL": "C",
-    "LD_PRELOAD": "/usr/lib/arm-linux-gnueabihf/libwayland-egl.so.1 /run/lib/libvucshim.so /run/erg/pcl_erg.so",
+    "LD_PRELOAD": f"/usr/lib/{build.TRIPLET}/libwayland-egl.so.1 /run/lib/libvucshim.so /run/erg/pcl_erg.so",
 }
 
 
