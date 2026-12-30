@@ -28,8 +28,11 @@
 #include <unistd.h>
 #include <wayland-server.h>
 
-#define W 1920
-#define H 720
+/* Wave 4 panel is 1920x720 (10"). Wave 2 (this branch) is 800x480: measured from the firmware HMI
+ * art (largest full-screen asset DRIVE_Overlays is 800x480; no 1920/1280-wide art exists) and
+ * cross-confirmed by the coding key ERG_OVIP_EXPORT_NAV_VIDEO (0x0320 x 0x01E0 = 800x480). */
+#define W 800
+#define H 480
 
 struct header {
     char magic[4]; /* "NACF" */
@@ -588,7 +591,8 @@ static void bind_seat(struct wl_client *c, void *d, uint32_t v, uint32_t id)
 static void bind_output(struct wl_client *c, void *d, uint32_t v, uint32_t id)
 {
     struct wl_resource *r = wl_resource_create(c, &wl_output_interface, v, id);
-    /* the NAC's panel: 1920x720, about 10 inches wide */
+    /* the NAC's panel: W2 is 800x480 (see the W/H note above). The physical size below (236x88 mm)
+     * is the Wave 4 10" value and only feeds the DPI hint; the W2 panel is physically smaller. */
     wl_output_send_geometry(r, 0, 0, 236, 88, 0, "PSA", "NAC", 0);
     wl_output_send_mode(r, WL_OUTPUT_MODE_CURRENT | WL_OUTPUT_MODE_PREFERRED, W, H, 60000);
     if (v >= 2)

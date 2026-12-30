@@ -356,7 +356,9 @@ class Factory:
                 self.spawn(name, program(holder, name, unit + ".service", preloads))
             elif not shown and now >= retry:
                 retry = now + 0.5
-                if any(row.startswith("1280x720+320+0 ") for row in self.surfaces()):
+                # Wave 4 centres a 1280x720 root surface in its 1920 panel ("1280x720+320+0 ").
+                # Wave 2 fills its 800x480 panel; the exact offset is unconfirmed, so match on size only.
+                if any(row.startswith("800x480") for row in self.surfaces()):
                     shown = True
                     print(f"page shown after {now - started:.1f} s", flush=True)
             elif shown and not ready and now >= retry:
